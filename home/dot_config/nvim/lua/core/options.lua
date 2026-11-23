@@ -46,7 +46,7 @@ vim.opt.showmode = false
 vim.opt.updatetime = 250
 
 vim.opt.signcolumn = 'yes'
-vim.opt.colorcolumn = "120"
+-- vim.opt.colorcolumn = "120"
 
 vim.opt.shortmess:append("I")
 

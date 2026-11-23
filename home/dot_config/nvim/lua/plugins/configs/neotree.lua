@@ -35,7 +35,7 @@ return {
       require("neo-tree").setup({
         -- hide_root_node = true,
         close_if_last_window = false,
-        position = "float",
+        position = "current",
         filesystem = {
           filtered_items = {
             hide_dotfiles = false,
@@ -87,6 +87,14 @@ return {
           mappings = {
             ["<C-x>"] = "open_split",
             ["<C-v>"] = "open_vsplit",
+            ["<esc>"] = function(state)
+              local preview = require("neo-tree.sources.common.preview")
+              if preview.is_active() then
+                preview.hide()
+              else
+                require("neo-tree.sources.common.commands").close_window(state)
+              end
+            end,
           },
           fuzzy_finder_mappings = { -- define keymaps for filter popup window in fuzzy_finder_mode
             ["<C-j>"] = "move_cursor_down",
@@ -96,8 +104,7 @@ return {
         event_handlers = event_handlers,
       })
 
-      vim.keymap.set('n', '<leader>e', ':Neotree source=filesystem reveal=true position=float<cr>', { silent = true })
-      vim.keymap.set('n', '<leader>fg', ':Neotree source=git_status reveal=true position=float<cr>', { silent = true })
+      vim.keymap.set('n', '<leader>e', ':Neotree source=filesystem reveal=true position=current<cr>', { silent = true })
 
       local autocmd = vim.api.nvim_create_autocmd
 
