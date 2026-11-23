@@ -3,15 +3,15 @@
 --
 vim.lsp.enable({
   -- "lua_ls",
-  "ruby_lsp",
-  "sourcekit",
-  "eslint",
-  "ts_ls",
+  -- "ruby_lsp",
+  -- "sourcekit",
+  -- "eslint",
+  -- "ts_ls",
   "terraformls",
-  "tailwindcss",
+  -- "tailwindcss",
   "tflint",
   "yamlls",
-  "herb_ls",
+  -- "herb_ls",
 })
 
 --

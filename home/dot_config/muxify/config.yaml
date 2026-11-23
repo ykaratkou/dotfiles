@@ -1,7 +1,8 @@
 # Muxify Config. Muxify reloads it when it changes.
 override: config.override.yaml
-# diagnostics:
-#   enabled: true
+diagnostics:
+  enabled: true
+  display_links: true
 
 #
 # ghostty:
@@ -103,7 +104,7 @@ browser:
 #     topics: true
 #     sessions: false
 #   agents_scope:
-#     topics: window
+#     board: window
 #     sessions: all
 
 sidebar:
@@ -118,6 +119,6 @@ sidebar:
     #   summary: ''
 
   agents_scope:
-    topics: active
-    # topics: active
+    board: active
+    # board: active
     sessions: all
