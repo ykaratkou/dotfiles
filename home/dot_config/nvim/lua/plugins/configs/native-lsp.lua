@@ -7,10 +7,10 @@ vim.lsp.enable({
   -- "sourcekit",
   -- "eslint",
   -- "ts_ls",
-  "terraformls",
+  -- "terraformls",
   -- "tailwindcss",
-  "tflint",
-  "yamlls",
+  -- "tflint",
+  -- "yamlls",
   -- "herb_ls",
 })
 
