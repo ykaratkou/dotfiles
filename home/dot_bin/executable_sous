@@ -1,0 +1,437 @@
+#!/usr/bin/env nu
+
+# sous: a sous-chef for cook. It preps a task set with /cook:plan, has a
+# second model review the plan's stops for you, tastes the finished set, then
+# fires the drain.
+#
+# Usage:
+#   sous add dark mode to the settings page
+#   sous PROJ-123
+#   sous --reviewer claude PROJ-123   # review with claude instead of codex
+#   sous --resume <session-id>        # a plan session sous (or you) started
+#
+# The plan's stops (cook ADR-0019):
+#   questions                  auto-grill answers the round
+#   confirm, seams, breakdown  the reviewer approves (sous answers "go ahead")
+#                              or rejects with notes, which go back to the
+#                              planner word for word. After MAX_REJECTIONS
+#                              rejections of one stop, or a review with no
+#                              verdict, that stop is yours, at `chef>`.
+#   anything else              yours, at `chef>` (auto-grill's judgement
+#                              calls, or a turn without a stop marker)
+# Once the set is READY, the reviewer tastes it against its spec, at most
+# MAX_TASTINGS times; the last tasting's notes are applied without another.
+#
+# The reviewer is codex (the default) or claude, read-only in the repo, with
+# one session for the whole plan: it remembers the seams it accepted when it
+# judges the breakdown. Every verdict is appended to REVIEW_LOG.
+#
+# Plan turns run headless (`claude -p`) in one resumed session. The drain
+# runs in an interactive claude, because its gates ask you through
+# structured questions that headless mode cannot show.
+#
+# At `chef>`: type a reply, `:e` to write it in $EDITOR, `:q` (or Ctrl+C,
+# anywhere) to walk away. `sous --resume <id>` picks the plan up again, with
+# a fresh reviewer session.
+
+const MAX_REJECTIONS = 2
+const MAX_TASTINGS = 2
+const REVIEWERS = [codex claude]
+const REVIEW_LOG = "~/.local/state/sous/reviews.jsonl"
+
+const VERDICT_SCHEMA = '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","reject"]},"notes":{"type":"string"}},"required":["verdict","notes"],"additionalProperties":false}'
+
+const VERDICT_RULES = "You are read-only. Your final answer is the verdict: `approve`, or `reject` with notes for cook. The notes go back to cook word for word as the human's reply, so make each one a concrete change; where only the human can decide, give your recommendation for cook to follow. Reject only for what matters: a claim about the code that is false, a test that would pass without exercising the real path, an unsafe or inert state between tickets, or a gap against the request. Skip nits, and do not ask for test coverage beyond what the request promises."
+
+# What the reviewer is asked at each stop, and what exists by then.
+const STOP_ASKS = {
+    confirm: "cook checks it has understood the request before it writes the spec. Approve when its summary matches the request, contradicts nothing already settled (the glossary, docs/adr/) or true in the code, and leaves open nothing the spec will need; reject with what it got wrong or left out, and answer any question it asked. So far the set folder holds only the drafts the interview wrote."
+    seams: "cook sketched the seams (where the change meets the code, and where its tests will check it) and asks whether they are right, before it writes the spec. Judge them from its turn and the code it names; do not ask for the spec, it does not exist yet. Check each seam is where cook says it is, that tests there would exercise the production path rather than hand-built data that passes while the bug stays, and that the test setup (configs, fixtures, file selectors) would actually run them."
+    breakdown: "cook broke the spec into tickets for a cook task set and asks whether the breakdown is right before it publishes the set. Check each ticket is one coherent vertical slice, the order and blocked_by are sensible, no state between tickets is unsafe or ships something inert, together they cover the spec, and they carry the seams you accepted. spec.md may not be written yet; then judge against cook's turn, the set's drafts, and the code."
+    ready: "cook published the task set and it passes the format check; judge its substance before implementer agents, which see only one task file at a time, drain it. spec.md is the spec, manifest.json lists the tasks, the task files sit beside it, and adrs/ and context/, where present, hold drafted decisions. Check:
+1. Coverage: every requirement and decision in spec.md lands in some task's acceptance criteria, and no task does work the spec does not ask for.
+2. Each AFK task is a vertical slice a fresh agent can implement from its file plus spec.md, with concrete, checkable acceptance criteria. Paths and commands in its Orientation section exist in this repository.
+3. blocked_by: no task uses something a task it is not blocked by builds, and no needless blocks.
+4. HITL tasks hold only human work; AFK tasks hold no human-only steps."
+}
+
+def repo-root [] {
+    let result = (do --ignore-errors { ^git rev-parse --show-toplevel } | complete)
+    if $result.exit_code != 0 {
+        error make { msg: "Not inside a git repository" }
+    }
+    $result.stdout | str trim
+}
+
+def say [msg: string] {
+    let now = (date now | format date "%H:%M:%S")
+    print $"(ansi dark_gray)[($now)](ansi reset) (ansi yellow)sous>(ansi reset) ($msg)"
+}
+
+# 754sec -> 12m34s
+def mmss [d: duration] {
+    let s = ($d / 1sec | math floor)
+    $"($s // 60)m($s mod 60 | fill --alignment right --character '0' --width 2)s"
+}
+
+def resume-hint [] {
+    let session = ($env.SOUS_SESSION? | default "")
+    if ($session | is-not-empty) {
+        say $"pick it up with: (ansi cyan)sous --resume ($session)(ansi reset)"
+    }
+}
+
+def interrupted [e: record] {
+    ($e.details?.code? == "nu::shell::io::interrupted") or ($e.msg == "Operation interrupted")
+}
+
+# Every way out of a run: Ctrl+C, a failed claude, or any other error.
+def bail [e: record] {
+    # A Ctrl+C that killed claude leaves nushell's interrupt flag set, and
+    # then even `print` fails. Let nushell raise it once to clear it.
+    try { sleep 1ms } catch { }
+    let stopped = (interrupted $e)
+    print ""
+    if $stopped {
+        say "stopped."
+    } else {
+        say $"(ansi red)failed:(ansi reset) ($e.msg)"
+    }
+    resume-hint
+    exit (if $stopped { 130 } else { 1 })
+}
+
+def show [text: string] {
+    print ""
+    print $text
+}
+
+def last-line [text: string] {
+    $text | str trim | lines | last | str trim
+}
+
+# Raise on a CLI's non-zero exit. Ctrl+C (exit 130, or killed by SIGINT)
+# raises an interrupt.
+def check-exit [res: record, name: string] {
+    if $res.exit_code in [130 -2] {
+        error make { msg: "Operation interrupted" }
+    }
+    if $res.exit_code != 0 {
+        let why = ($res.stderr | str trim | lines | last 3 | str join "\n")
+        error make { msg: $"($name) exited ($res.exit_code)\n($why)" }
+    }
+}
+
+def run-claude [prompt: string, args: list<string>] {
+    let t0 = (date now)
+    let res = (^claude -p $prompt --output-format json ...$args | complete)
+    check-exit $res "claude"
+    let out = ($res.stdout | from json)
+    if ($out.is_error? | default false) {
+        error make { msg: $"claude reported an error: ($out.result? | default $res.stdout)" }
+    }
+    say $"done in (mmss ((date now) - $t0))"
+    $out
+}
+
+# One headless plan turn. --resume may fork a new session id, so the caller
+# always carries the id the latest turn returned; SOUS_SESSION keeps it for
+# the resume hint.
+def --env turn [prompt: string, session: string, label: string] {
+    say $"($label)…"
+    let args = if ($session | is-empty) { [] } else { [--resume $session] }
+    let out = (run-claude $prompt $args)
+    $env.SOUS_SESSION = $out.session_id
+    { text: $out.result, session: $out.session_id }
+}
+
+# The `Cook-Stop: <kind>` on a turn's last line, or "".
+def stop-kind [text: string] {
+    let found = (last-line $text | parse --regex '^Cook-Stop: (?<kind>[a-z-]+)$')
+    if ($found | is-empty) { "" } else { $found.0.kind }
+}
+
+def edit-reply [] {
+    let file = (mktemp --tmpdir --suffix .md sous.XXXXXX)
+    ^($env.EDITOR? | default nvim) $file
+    let reply = (open --raw $file | str trim)
+    rm $file
+    $reply
+}
+
+# Show a turn, if given, and wait for the chef's reply.
+def ask-chef [text: string = ""] {
+    if ($text | is-not-empty) { show $text }
+    print -n (char bel)
+    loop {
+        let typed = (input $"(ansi green)chef>(ansi reset) " | str trim)
+        let reply = match $typed {
+            ":q" => {
+                say "walked away."
+                resume-hint
+                exit 0
+            }
+            ":e" => (edit-reply)
+            _ => $typed
+        }
+        if ($reply | is-not-empty) { return $reply }
+    }
+}
+
+# Set folders touched since `since`, newest first. A set's folder exists
+# from its first draft; its manifest.json only once it is published.
+def fresh-sets [since: datetime, --published] {
+    let dir = ".cook/tasks"
+    if not ($dir | path exists) { return [] }
+    ls $dir
+        | where type == dir and modified > $since
+        | where { |d| (not $published) or ($d.name | path join manifest.json | path exists) }
+        | sort-by modified --reverse
+        | each { |d| $d.name | path basename }
+}
+
+def set-folder [since: datetime] {
+    let sets = (fresh-sets $since)
+    if ($sets | is-empty) { "the newest folder under .cook/tasks/" } else { $".cook/tasks/($sets.0)/" }
+}
+
+# A verdict answer, checked: {verdict, notes}, with verdict "" when the
+# answer is not a valid verdict (a reject must carry notes).
+def parse-verdict [answer: string] {
+    let parsed = (try { $answer | from json } catch { null })
+    let v = if ($parsed | describe | str starts-with "record") { $parsed } else { {} }
+    let verdict = ($v.verdict? | default "")
+    let notes = ($v.notes? | default "" | str trim)
+    if ($verdict == "approve") or ($verdict == "reject" and ($notes | is-not-empty)) {
+        { verdict: $verdict, notes: $notes }
+    } else {
+        { verdict: "", notes: "" }
+    }
+}
+
+# One codex turn: read-only, its answer held to the verdict schema. The first
+# turn starts the reviewer's session, later ones resume it.
+def ask-codex [session: string, prompt: string] {
+    let schema = (mktemp --tmpdir --suffix .json sous-schema.XXXXXX)
+    let last = (mktemp --tmpdir sous-verdict.XXXXXX)
+    $VERDICT_SCHEMA | save --force $schema
+    let common = [--output-schema $schema --output-last-message $last --json]
+    let args = if ($session | is-empty) {
+        [exec --sandbox read-only ...$common -]
+    } else {
+        [exec resume -c 'sandbox_mode="read-only"' ...$common $session -]
+    }
+    let t0 = (date now)
+    let res = ($prompt | ^codex ...$args | complete)
+    let answer = (open --raw $last)
+    rm --force $schema $last
+    check-exit $res "codex"
+    say $"done in (mmss ((date now) - $t0))"
+    let started = ($res.stdout
+        | lines
+        | each { |l| try { $l | from json } catch { null } }
+        | compact
+        | where { |ev| ($ev.type? == "thread.started") })
+    let id = if ($started | is-empty) { $session } else { $started.0.thread_id }
+    { session: $id } | merge (parse-verdict $answer)
+}
+
+# One claude turn: read-only tools, its answer held to the verdict schema.
+def ask-claude-reviewer [session: string, prompt: string] {
+    let resume = if ($session | is-empty) { [] } else { [--resume $session] }
+    let out = (run-claude $prompt ([--tools "Read,Grep,Glob" --json-schema $VERDICT_SCHEMA] | append $resume))
+    { session: $out.session_id } | merge (parse-verdict ($out.structured_output? | default {} | to json))
+}
+
+# Ask the reviewer for a verdict, once more when its turn fails or ends
+# without a valid one. Returns {verdict, notes, prompts}; verdict "" is none.
+def --env get-verdict [prompt: string] {
+    mut ask = $prompt
+    for attempt in 1..2 {
+        let session = $env.SOUS_REVIEWER_SESSION
+        let got = try {
+            if $env.SOUS_REVIEWER == "codex" { ask-codex $session $ask } else { ask-claude-reviewer $session $ask }
+        } catch { |e|
+            if (interrupted $e) { error make { msg: "Operation interrupted" } }
+            say $"(ansi red)the reviewer failed:(ansi reset) ($e.msg)"
+            { session: $session, verdict: "", notes: "" }
+        }
+        $env.SOUS_REVIEWER_SESSION = $got.session
+        if ($got.verdict | is-not-empty) {
+            return { verdict: $got.verdict, notes: $got.notes, prompts: $attempt }
+        }
+        if $attempt == 1 { say "no verdict; asking the reviewer again" }
+        # A reviewer that never got a session started needs the whole brief again.
+        $ask = if ($got.session | is-empty) { $prompt } else { "Your turn ended without a valid verdict. Give it now: `approve`, or `reject` with notes for cook." }
+    }
+    { verdict: "", notes: "", prompts: 2 }
+}
+
+def log-verdict [entry: record] {
+    let file = ($REVIEW_LOG | path expand)
+    mkdir ($file | path dirname)
+    ($entry | to json --raw) + "\n" | save --append $file
+}
+
+# The reviewer judges one stop of the plan, or the READY set. Returns
+# {verdict, notes}; verdict "" means it gave none.
+def --env review [stop: string, pass: int, order: string, turn: string, folder: string] {
+    let at = if $stop == "ready" {
+        $"cook reported the set READY \(tasting ($pass)\)"
+    } else {
+        $"cook stopped on its ($stop) \(`Cook-Stop: ($stop)`, pass ($pass)\)"
+    }
+    let what = if $stop == "ready" { $"tasting ($folder)" } else { $"reviewing the ($stop), pass ($pass)" }
+    say $"($env.SOUS_REVIEWER) is ($what)…"
+    let prompt = ([
+        $"You review a stop in a cook planning session, standing in for the human who asked for the work. Here ($at): ($STOP_ASKS | get $stop)"
+        $"=== THE HUMAN'S REQUEST ===\n($order)"
+        $"The worktree is (pwd); the set folder is ($folder). Read the set, the glossary \(GLOSSARY.md or CONTEXT.md\), docs/adr/ and the code as you need, and check cook's claims against the code. Cite file:line."
+        $"=== COOK'S TURN ===\n($turn)"
+        $VERDICT_RULES
+    ] | str join "\n\n")
+    let t0 = (date now)
+    let v = (get-verdict $prompt)
+    log-verdict {
+        at: (date now | format date "%+")
+        repo: (pwd)
+        plan_session: $env.SOUS_SESSION
+        reviewer: $env.SOUS_REVIEWER
+        reviewer_session: $env.SOUS_REVIEWER_SESSION
+        stop: $stop
+        pass: $pass
+        verdict: (if ($v.verdict | is-empty) { "none" } else { $v.verdict })
+        notes: $v.notes
+        prompts: $v.prompts
+        secs: (((date now) - $t0) / 1sec | math round)
+    }
+    let shown = match $v.verdict {
+        "approve" => $"(ansi green)approved(ansi reset)"
+        "reject" => $"(ansi red)rejected(ansi reset)"
+        _ => $"(ansi red)no verdict(ansi reset)"
+    }
+    say $"the reviewer ($shown) it"
+    if ($v.notes | is-not-empty) { show $v.notes }
+    { verdict: $v.verdict, notes: $v.notes }
+}
+
+def plan-prompt [order: string] {
+    if ($order =~ '^[A-Z][A-Z0-9]+-\d+$') {
+        $"/cook:plan Jira ticket ($order). Fetch it with the Atlassian tools and plan what it asks for."
+    } else {
+        $"/cook:plan ($order)"
+    }
+}
+
+# Plan a feature or ticket with cook, then drain it.
+def main [
+    ...words: string            # the feature, or a ticket key
+    --resume: string            # pick up this plan session instead
+    --reviewer: string = "codex"  # who reviews the plan's stops: codex or claude
+] {
+    let resume = ($resume | default "")
+    if ($words | is-empty) and ($resume | is-empty) {
+        print "Usage: sous [--reviewer codex|claude] <feature description or ticket key>"
+        print "       sous [--reviewer codex|claude] --resume <session-id>"
+        exit 1
+    }
+    if $reviewer not-in $REVIEWERS {
+        print $"sous: --reviewer is codex or claude, not ($reviewer)"
+        exit 1
+    }
+    if (which $reviewer | is-empty) {
+        print $"sous: ($reviewer) is not on PATH"
+        exit 1
+    }
+    $env.SOUS_SESSION = $resume
+    $env.SOUS_REVIEWER = $reviewer
+    $env.SOUS_REVIEWER_SESSION = ""
+    try { service $words $resume } catch { |e| bail $e }
+}
+
+def --env service [words: list<string>, resume: string] {
+    cd (repo-root)
+    let run_start = (date now)
+
+    mut t = {}
+    mut since = $run_start
+    mut order = ($words | str join " ")
+    if ($resume | is-empty) {
+        $t = (turn (plan-prompt $order) "" "prepping the plan")
+    } else {
+        # A resumed set may predate this run.
+        $since = ($run_start - 1day)
+        $order = "Not given to sous; take it from the set folder's drafts and spec."
+        $t = (turn "Repeat your last ask to the user in full, ending with its Cook-Stop line as before. If the set was already READY, repeat your step 6 report instead." $resume "warming the plan back up")
+    }
+    say $"session ($t.session); ($env.SOUS_REVIEWER) reviews the stops"
+    mut passes = { confirm: 0, seams: 0, breakdown: 0 }
+    mut rejections = { confirm: 0, seams: 0, breakdown: 0 }
+    mut tastings = 0
+    mut set = ""
+
+    loop {
+        let kind = (stop-kind $t.text)
+        let reply = match $kind {
+            "questions" => {
+                show $t.text
+                "/cook:auto-grill"
+            }
+            "confirm" | "seams" | "breakdown" => {
+                show $t.text
+                if ($rejections | get $kind) >= $MAX_REJECTIONS {
+                    say $"the reviewer already rejected the ($kind) ($MAX_REJECTIONS) times; it is yours"
+                    ask-chef
+                } else {
+                    $passes = ($passes | upsert $kind (($passes | get $kind) + 1))
+                    let v = (review $kind ($passes | get $kind) $order $t.text (set-folder $since))
+                    match $v.verdict {
+                        "approve" => "Yes, go ahead as proposed."
+                        "reject" => {
+                            $rejections = ($rejections | upsert $kind (($rejections | get $kind) + 1))
+                            if ($rejections | get $kind) < $MAX_REJECTIONS {
+                                $v.notes
+                            } else {
+                                say $"rejection ($MAX_REJECTIONS) of the ($kind): over to you \(the reviewer's notes are above\)"
+                                ask-chef
+                            }
+                        }
+                        _ => {
+                            say "the reviewer gave no verdict: over to you"
+                            ask-chef
+                        }
+                    }
+                }
+            }
+            "" => {
+                # No marker: the plan's READY report, or something outside the contract.
+                let sets = (fresh-sets $since --published)
+                if ($sets | is-empty) {
+                    ask-chef $t.text
+                } else {
+                    $set = $sets.0
+                    show $t.text
+                    if $tastings >= $MAX_TASTINGS { break }
+                    $tastings += 1
+                    let v = (review "ready" $tastings $order $t.text $".cook/tasks/($set)/")
+                    if $v.verdict != "reject" {
+                        if ($v.verdict | is-empty) {
+                            say "no verdict from the tasting; the drain's Refine and Verify still check the set"
+                        }
+                        break
+                    }
+                    if $tastings >= $MAX_TASTINGS {
+                        say $"last tasting \(($tastings) of ($MAX_TASTINGS)\): applying its notes, then straight to the drain"
+                    }
+                    $"($v.notes)\n\nThen re-run your self-validation until the set derives READY, and report as in your step 6."
+                }
+            }
+            _ => (ask-chef $t.text)
+        }
+        let label = if $reply == "/cook:auto-grill" { "auto-grill is answering the round" } else { "back to the stove" }
+        $t = (turn $reply $t.session $label)
+    }
+
+    say $"service! plan took (mmss ((date now) - $run_start)); firing the drain on ($set)"
+    exec claude $"/cook:drain ($set)"
+}
