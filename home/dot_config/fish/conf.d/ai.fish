@@ -26,6 +26,15 @@ end
 
 alias ??='_askclaudequick'
 
+# Agents get their own GitHub token from 1Password, resolved at launch.
+if test (uname) = Darwin; and test -f ~/.config/agent.env
+  for agent in claude codex opencode
+    function $agent --wraps $agent -V agent
+      op run --no-masking --env-file ~/.config/agent.env -- command $agent $argv
+    end
+  end
+end
+
 alias oc='opencode --auto'
 alias cc="claude --dangerously-skip-permissions"
 set -x CLAUDE_CODE_NO_FLICKER "1"

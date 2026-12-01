@@ -28,8 +28,9 @@ argument-hint: "[window|pane] [harness] [directory] [task or handoff path]"
    of a fresh-session command. Run
    `python3 <this-skill-directory>/scripts/launch.py <absolute-spec-file>`, adding
    `--target <target>` only for an explicit user-supplied tmux target. This helper
-   launches the argv directly through tmux without shell interpretation or
-   typing a command into fish. Keep prompt text in the JSON file, including
+   hands the argv to fish as arguments, without shell interpretation or typing a
+   command into fish, forwards the caller's `GH_TOKEN`, and leaves a fish shell
+   in the pane when the agent exits. Keep prompt text in the JSON file, including
    apostrophes and shell metacharacters, rather than building a shell command
    string from the prompt.
    The helper uses `resolve_target.py`: Codex targets are matched by thread ID

@@ -9,4 +9,6 @@
 {{ if eq .chezmoi.os "linux" }}
 # Linux uses a forwarded SSH agent and does not have the 1Password CLI.
 .ssh/personal.pub
+# The agent wrappers in fish/conf.d/ai.fish are macOS-only.
+.config/agent.env
 {{ end }}

@@ -3,7 +3,9 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -27,10 +29,24 @@ def launch(spec, target=None):
         create = ["new-window", "-t", location["session_id"] + ":"]
     else:
         create = ["split-window", "-h", "-t", location["pane_id"]]
-    # Multiple command arguments make tmux exec directly. env guarantees this
-    # even for an argv containing only the executable name.
+    # The agent inherits the caller's GitHub token; tmux would otherwise give
+    # it the tmux server's environment.
+    if os.environ.get("GH_TOKEN"):
+        create += ["-e", "GH_TOKEN=" + os.environ["GH_TOKEN"]]
+    # fish receives the argv as $argv, never parsing it, and leaves a shell in
+    # the pane when the agent exits. The INT handler keeps a Ctrl+C from
+    # ending the script along with the agent; `command` skips the fish
+    # wrappers that would fetch a token again. Without fish, tmux execs the
+    # argv directly.
+    fish = shutil.which("fish")
+    if fish:
+        script = ("function __keep_pane --on-signal INT; end; "
+                  "command $argv; exec " + fish + " --login")
+        runner = [fish, "--login", "-c", script]
+    else:
+        runner = ["/usr/bin/env"]
     command = ["tmux", *create, "-d", "-P", "-F", "#{window_id} #{pane_id}",
-               "-c", str(directory), "--", "/usr/bin/env", *argv]
+               "-c", str(directory), "--", *runner, *argv]
     result = subprocess.run(command, check=True, capture_output=True, text=True, timeout=10)
     window, pane = result.stdout.strip().split()
     return {"session_id": location["session_id"], "window_id": window,
