@@ -1,6 +1,6 @@
 ---
 name: fork-and-continue
-description: Open a fork of the current Codex or Claude Code conversation in a new tmux window, waiting for user input unless an explicit task is supplied.
+description: Open a fork of the current Codex, Claude Code, or OpenCode conversation in a new tmux window, waiting for user input unless an explicit task is supplied.
 ---
 
 # Fork and continue
@@ -11,7 +11,8 @@ description: Open a fork of the current Codex or Claude Code conversation in a n
    request to start work automatically. Keep the current directory and harness.
    Read **spawn-agent** for tmux targeting and launch mechanics. Use a new window
    by default, or a split pane only when explicitly requested. Check
-   `codex fork --help` or `claude --help` for the selected harness.
+   `codex fork --help`, `claude --help`, or `opencode --help` for the selected
+   harness.
 2. Identify the exact source conversation for the chosen harness:
 
    - **Codex:** read `CODEX_THREAD_ID` from the current tool environment, falling
@@ -23,6 +24,9 @@ description: Open a fork of the current Codex or Claude Code conversation in a n
      the caller's pane metadata:
      `tmux show-options -p -v -t "$TMUX_PANE" @muxify_agent_conversation`,
      checking that `@muxify_agent` is `claude`.
+   - **OpenCode:** read `OPENCODE_SESSION_ID` from the current tool environment.
+     OpenCode passes the client's environment to tools, so `TMUX_PANE` is the
+     caller's live pane even though the background service runs the tools.
 
    Use an explicit user-supplied source ID when forking a conversation from
    another harness. If the harness or source ID is unknown, ask. Use the exact
@@ -47,12 +51,21 @@ description: Open a fork of the current Codex or Claude Code conversation in a n
    ["env", "-u", "CLAUDECODE", "claude", "--resume", "SOURCE_ID", "--fork-session"]
    ```
 
+   **OpenCode:** the TUI has no fork flag, so fork through the server first:
+   `opencode api session.fork --param sessionID=SOURCE_ID -d '{}'`. Its
+   `data.id` is FORK_ID, the fork's session ID; then open it:
+
+   ```json
+   ["opencode", "--session", "FORK_ID"]
+   ```
+
    For the default idle fork, use these arrays as written: omit the initial
    prompt entirely. Verify startup from the terminal and runtime metadata;
    create no acknowledgement task and send no synthetic user message.
-   If the user explicitly supplied a task, append one prompt argument containing
-   that task and a short note that this is the fork recipient, so it should do
-   the task rather than repeat the fork operation.
+   If the user explicitly supplied a task, append one prompt argument (after
+   `--prompt` for OpenCode) containing that task and a short note that this is
+   the fork recipient, so it should do the task rather than repeat the fork
+   operation.
 
    Write the argv using a JSON encoder or file-writing tool, then pass the
    specification to the launcher. Keep any task text out of shell command
