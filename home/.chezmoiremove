@@ -5,3 +5,6 @@
 .claude/agents/lavish-author.md
 .codex/agents/lavish-author.toml
 .config/opencode/agents/lavish-author.md
+# Codex CLI configuration is no longer managed.
+.codex/hooks.json
+.codex/muxify-status.sh
