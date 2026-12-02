@@ -35,7 +35,7 @@ description: Open a fork of the current Codex, Claude Code, or OpenCode conversa
    change shared files. Forking copies conversation history; both sessions
    share the same files and branch. Keep this session's writes stopped after
    launch and leave the original window open.
-4. Use **spawn-agent**'s JSON launch specification and `scripts/launch.py`, with
+4. Use **spawn-agent**'s JSON launch specification and `scripts/launch.nu`, with
    the matching argv in place of its fresh-session command. Replace SOURCE_ID
    with the exact source ID:
 

@@ -8,3 +8,7 @@
 # Codex CLI configuration is no longer managed.
 .codex/hooks.json
 .codex/muxify-status.sh
+# spawn-agent's launcher moved from Python to Nushell (scripts/launch.nu).
+.agents/skills/spawn-agent/scripts/launch.py
+.agents/skills/spawn-agent/scripts/resolve_target.py
+.agents/skills/spawn-agent/scripts/__pycache__
