@@ -267,7 +267,7 @@ def --env ask-chef [text: string, stop: string, why: string] {
     if ($text | is-not-empty) { show $text }
     print -n (char bel)
     loop {
-        let typed = (input $"(ansi green)chef>(ansi reset) " | str trim)
+        let typed = (input --reedline $"(ansi green)chef>(ansi reset) " | str trim)
         if $typed == ":q" {
             record "chef" { stop: $stop, why: $why, reply: ":q" }
             say "walked away."
