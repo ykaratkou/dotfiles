@@ -7,7 +7,7 @@
 # Usage:
 #   sous add dark mode to the settings page
 #   sous PROJ-123
-#   sous --reviewer claude PROJ-123   # review with claude instead of codex
+#   sous --reviewer claude PROJ-123   # review with claude instead of opencode
 #   sous --resume <set-id>            # a plan sous started, by its set
 #   sous --resume <session-id>        # or by a plan session sous (or you) started
 #
@@ -23,7 +23,7 @@
 # Once the set is READY, the reviewer tastes it against its spec, at most
 # MAX_TASTINGS times; the last tasting's notes are applied without another.
 #
-# The reviewer is codex (the default) or claude, read-only in the repo, with
+# The reviewer is opencode (the default) or claude, read-only in the repo, with
 # one session for the whole plan: it remembers the seams it accepted when it
 # judges the breakdown.
 #
@@ -47,7 +47,9 @@
 
 const MAX_REJECTIONS = 2
 const MAX_TASTINGS = 2
-const REVIEWERS = [codex claude]
+const REVIEWERS = [opencode claude]
+# The opencode reviewer's model: Codex's default, through the ChatGPT login.
+const OPENCODE_MODEL = "openai/gpt-6.2-sol"
 
 const VERDICT_SCHEMA = '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","reject"]},"notes":{"type":"string"}},"required":["verdict","notes"],"additionalProperties":false}'
 
@@ -296,31 +298,24 @@ def parse-verdict [answer: string] {
     }
 }
 
-# One codex turn: read-only, its answer held to the verdict schema. The first
-# turn starts the reviewer's session, later ones resume it.
-def ask-codex [session: string, prompt: string] {
-    let schema = (mktemp --tmpdir --suffix .json sous-schema.XXXXXX)
-    let last = (mktemp --tmpdir sous-verdict.XXXXXX)
-    $VERDICT_SCHEMA | save --force $schema
-    let common = [--output-schema $schema --output-last-message $last --json]
-    let args = if ($session | is-empty) {
-        [exec --sandbox read-only ...$common -]
-    } else {
-        [exec resume -c 'sandbox_mode="read-only"' ...$common $session -]
-    }
+# One opencode turn in its plan agent, which may not edit files. opencode
+# has no output schema, so the prompt asks for the verdict JSON as the whole
+# answer. The first turn starts the reviewer's session, later ones resume it.
+def ask-opencode [session: string, prompt: string] {
+    let resume = if ($session | is-empty) { [] } else { [--session $session] }
+    let ask = $"($prompt)\n\nYour answer is the verdict alone: one JSON object matching this schema, nothing before or after it.\n($VERDICT_SCHEMA)"
     let t0 = (date now)
-    let res = ($prompt | ^codex ...$args | complete)
-    let answer = (open --raw $last)
-    rm --force $schema $last
-    check-exit $res "codex"
+    let res = ($ask | ^opencode run --model $OPENCODE_MODEL --agent plan --format json ...$resume | complete)
+    # opencode reports its errors as events on stdout.
+    let events = ($res.stdout | lines | each { |l| try { $l | from json } catch { null } } | compact)
+    let errors = ($events | where { |ev| $ev.type? == "error" } | each { |ev| $ev.error?.message? | default "" })
+    check-exit ($res | update stderr { |r| [$r.stderr ...$errors] | str join "\n" }) "opencode"
     say $"done in (mmss ((date now) - $t0))"
-    let started = ($res.stdout
-        | lines
-        | each { |l| try { $l | from json } catch { null } }
-        | compact
-        | where { |ev| ($ev.type? == "thread.started") })
-    let id = if ($started | is-empty) { $session } else { $started.0.thread_id }
-    { session: $id } | merge (parse-verdict $answer)
+    let ids = ($events | each { |ev| $ev.sessionID? } | compact)
+    let id = if ($ids | is-empty) { $session } else { $ids.0 }
+    let texts = ($events | where { |ev| $ev.type? == "text" })
+    let answer = if ($texts | is-empty) { "" } else { $texts | last | get part.text }
+    { session: $id } | merge (parse-verdict ($answer | str trim | str replace --regex '(?s)^```(?:json)?\s*(.*?)\s*```$' '$1'))
 }
 
 # One claude turn: read-only tools, its answer held to the verdict schema.
@@ -337,7 +332,7 @@ def --env get-verdict [prompt: string] {
     for attempt in 1..2 {
         let session = $env.SOUS_REVIEWER_SESSION
         let got = try {
-            if $env.SOUS_REVIEWER == "codex" { ask-codex $session $ask } else { ask-claude-reviewer $session $ask }
+            if $env.SOUS_REVIEWER == "opencode" { ask-opencode $session $ask } else { ask-claude-reviewer $session $ask }
         } catch { |e|
             if (interrupted $e) { error make { msg: "Operation interrupted" } }
             say $"(ansi red)the reviewer failed:(ansi reset) ($e.msg)"
@@ -406,12 +401,12 @@ def plan-prompt [order: string] {
 def main [
     ...words: string      # the feature, or a ticket key
     --resume: string      # pick up this plan, by set id or plan session id
-    --reviewer: string    # who reviews the plan's stops: codex (default) or claude; a resume keeps the plan's
+    --reviewer: string    # who reviews the plan's stops: opencode (default) or claude; a resume keeps the plan's
 ] {
     let resume = ($resume | default "")
     if ($words | is-empty) and ($resume | is-empty) {
-        print "Usage: sous [--reviewer codex|claude] <feature description or ticket key>"
-        print "       sous [--reviewer codex|claude] --resume <set-id or session-id>"
+        print "Usage: sous [--reviewer opencode|claude] <feature description or ticket key>"
+        print "       sous [--reviewer opencode|claude] --resume <set-id or session-id>"
         exit 1
     }
     $env.SOUS_SESSION = $resume
@@ -426,10 +421,11 @@ def --env service [words: list<string>, resume: string, reviewer: string] {
     # What a resumed plan recorded, if sous recorded it.
     let found = if ($resume | is-empty) { null } else { find-run $resume }
     let prior = ($found | default { set: "", run: {} })
-    let prior_reviewer = ($prior.run.reviewer? | default "")
-    let picked = if ($reviewer | is-not-empty) { $reviewer } else if ($prior_reviewer | is-not-empty) { $prior_reviewer } else { "codex" }
+    # A plan reviewed by a reviewer sous no longer runs (codex) gets the default.
+    let prior_reviewer = ($prior.run.reviewer? | default "" | if $in in $REVIEWERS { $in } else { "" })
+    let picked = if ($reviewer | is-not-empty) { $reviewer } else if ($prior_reviewer | is-not-empty) { $prior_reviewer } else { "opencode" }
     if $picked not-in $REVIEWERS {
-        error make { msg: $"--reviewer is codex or claude, not ($picked)" }
+        error make { msg: $"--reviewer is opencode or claude, not ($picked)" }
     }
     if (which $picked | is-empty) {
         error make { msg: $"($picked) is not on PATH" }
