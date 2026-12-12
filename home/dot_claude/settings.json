@@ -61,6 +61,15 @@
             "timeout": 5
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$HOME/.claude/hooks/muxify-approval.sh\"",
+            "timeout": 600
+          }
+        ]
       }
     ],
     "PostToolUse": [

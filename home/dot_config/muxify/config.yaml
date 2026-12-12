@@ -59,6 +59,20 @@ keybindings:
   select_prev_topic: cmd+shift+9
   select_next_topic: cmd+shift+0
 
+  # The tmux keys the Ghostty config used to type (prefix h/j/k/l, ;, z,
+  # C-h/j/k/l). Muxify runs tmux's commands itself, so they need no tmux
+  # config. cmd+d and cmd+shift+d split right and down by default.
+  select_pane_left: cmd+h
+  select_pane_down: cmd+j
+  select_pane_up: cmd+k
+  select_pane_right: cmd+l
+  toggle_last_window: cmd+semicolon
+  toggle_zoom_pane: [cmd+enter, cmd+m]
+  resize_pane_left: cmd+shift+h
+  resize_pane_down: cmd+shift+j
+  resize_pane_up: cmd+shift+k
+  resize_pane_right: cmd+shift+l
+
   # Leave Cmd-J to Ghostty/tmux pane navigation.
   toggle_terminal: []
   # While a Command Palette is open (these are the defaults).
