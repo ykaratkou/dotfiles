@@ -133,7 +133,9 @@
     "command": "sh \"$HOME/.claude/statusline-command.sh\""
   },
   "enabledPlugins": {
-    "cook@cook": true
+    "cook@cook": true,
+    "cowork-plugin-management@synced": false,
+    "load-snowflake-context@synced": false
   },
   "extraKnownMarketplaces": {
     "cook": {
@@ -150,7 +152,12 @@
     "pdf": "off",
     "google-workspace": "off",
     "morning": "off",
-    "skill-creator": "user-invocable-only"
+    "skill-creator": "user-invocable-only",
+    "ardia": "off",
+    "unslop": "off",
+    "auto-spec": "off",
+    "auto-grill-improve": "off",
+    "grill-me": "off"
   },
   "modelSettings": {
     "claude-opus-5-5": {

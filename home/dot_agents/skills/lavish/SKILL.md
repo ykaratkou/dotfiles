@@ -16,7 +16,7 @@ Reach for it when a plan, comparison, diagram, table, code view, report, prototy
 
 ## Current guidance lives in the CLI
 
-Get current upstream workflow, design, and playbook guidance from the CLI - installed copies go stale. The local theme and browser preferences below take precedence over CLI guidance:
+Get current upstream workflow, design, and playbook guidance from the CLI - installed copies go stale. The local usage limits and the theme and browser preferences below take precedence over CLI guidance:
 
 - `npx -y lavish-axi --help` for commands and the review-loop workflow
 - `npx -y lavish-axi reply --help` to post an agent reply and exit once the server accepts it, when you are not about to long-poll
@@ -25,6 +25,13 @@ Get current upstream workflow, design, and playbook guidance from the CLI - inst
 
 You do not need lavish-axi installed globally - invoke it with `npx -y lavish-axi <html-file> --no-open`, then open the session through Muxify as described below.
 If lavish-axi output shows a follow-up command starting with `lavish-axi`, run it as `npx -y lavish-axi ...` instead.
+
+## Local usage limits
+
+Keep each review session cheap; every extra call re-reads the whole conversation:
+
+- Read `--help` once per session and at most one playbook. Skip `design` unless the user asks for design direction.
+- Wait for feedback with one long poll, not repeated short ones.
 
 ## Local theme preferences
 
@@ -64,5 +71,5 @@ Always open Lavish review sessions using a Tailscale MagicDNS domain through Mux
 
 $ARGUMENTS
 
-If the request above is non-empty, the user invoked `/lavish` explicitly - fetch the current CLI guidance, then build that artifact as an HTML file.
+If the request above is non-empty, the user invoked `/lavish` explicitly - fetch the current CLI guidance within the limits above, then build that artifact as an HTML file.
 If it is empty, infer what to visualize from the conversation.

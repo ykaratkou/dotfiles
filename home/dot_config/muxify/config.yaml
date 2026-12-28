@@ -21,9 +21,8 @@ update:
 
 ui:
   header_height: 32
-
-topics:
-  in_play: 5
+  native_panes: true
+  pane_controls: false
 
 git_view:
   # The Git View (toggle_git_view, cmd+g) shows the current Window's
