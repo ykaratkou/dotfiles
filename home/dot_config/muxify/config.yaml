@@ -1,48 +1,398 @@
-# Muxify Config. Muxify reloads it when it changes.
-override: config.override.yaml
-diagnostics:
-  enabled: true
-  display_links: true
+## Muxify Config. Muxify reloads this file when it changes.
+##
+## How to read it:
+##   ## text        an explanation
+##   # key: value   an option you have not set, shown with its default value
+##   key: value     your setting; "default: …" after it is Muxify's own value
+##
+## To change an option, delete its "# " and edit the value. When the line above
+## it that it belongs to (such as "# topics:") is commented, uncomment that too.
+## To go back to the default, comment the line again. A section whose options
+## are all commented must be commented itself.
+## "Example:" marks an option with no default value.
+##
+## Reference: docs/configuration.md and docs/keybindings.md in muxify-shell.
+##
+## Contents
+##   1. Machines and folders   override, sessions, worktrees, remote_environments
+##   2. Look                   ui, ghostty
+##   3. Sidebar                sidebar, hints
+##   4. Topics and Agents      topics, agents, chat_view, notifications
+##   5. Browser and Git        browser, git_view
+##   6. Palettes and lists     command_palettes, pick_lists
+##   7. Keys                   keybindings
+##   8. The app                update, diagnostics
 
-#
-# ghostty:
-#   # Muxify-only overrides, loaded after your normal Ghostty config.
-#   config_file: ghostty.conf
-#
-# keybindings:
-#   # An action maps to one trigger or a list of them, spelled as in
-#   # Ghostty. Naming an action replaces its defaults, and [] leaves it
-#   # with no keybinding. A trigger listed here is taken from the
-#   # defaults of other actions. The defaults:
-#   toggle_sidebar: [cmd+s, ctrl+cmd+s]
-#   toggle_browser: cmd+b
-update:
-  channel: tip
+
+## ═══ 1. Machines and folders ════════════════════════════════════════════════
+
+## Files merged on top of this one: one path or a list, where a later one wins.
+## A mapping merges key by key; a list or a single value replaces the one here.
+## A missing file is skipped. A relative path starts at this file's folder.
+## sessions and remote_environments are set there, for this machine only.
+override: config.override.yaml
+
+## Folders where you open Sessions. Set in config.override.yaml.
+# sessions:
+  ## path: a folder or a glob. depth: 0 is the folder itself, 1 its subfolders,
+  ## and so on. display_depth: how many trailing folder names make the name.
+  ## Example:
+  # paths:
+    # - path: ~/Dev/*/*
+      # depth: 0
+      # display_depth: 1
+  ## The name that lists and the Sidebar show for a folder. Example:
+  # aliases:
+    # - ~/Dev/obsidian_vaults/notes: My Notes
+
+## The Worktrees that Muxify makes.
+# worktrees:
+  ## New Worktrees go in <root_path>/<repository>/<name>. Absolute or ~/ only.
+  ## A project's .worktree.json worktreePath replaces it.
+  ## Not set, it is $XDG_STATE_HOME/muxify/worktrees.
+  # root_path: ~/.local/state/muxify/worktrees
+  ## Make a removed Worktree again without asking, when the CLI or Reopen at
+  ## launch needs it. The app always asks first.
+  # recreate_on_reopen: true
+
+## Hosts whose tmux you use over SSH. Set in config.override.yaml. Example:
+# remote_environments:
+  # - name: Home
+    # host: home.example.ts.net
+    # username: your-user
+    ## Optional. Not set, port and identity_file come from ~/.ssh/config.
+    # port: 22
+    # identity_file: ~/.ssh/id_ed25519
+    # forward_agent: true
+
+
+## ═══ 2. Look ════════════════════════════════════════════════════════════════
 
 ui:
-  header_height: 32
-  native_panes: true
-  pane_controls: false
+  ## Size of Muxify's own text in points, 9 to 24. Not the Terminal's or pages'.
+  # font_size: 12
+  ## Header height in points at font_size 12; it grows with font_size. Minimum 24.
+  header_height: 32              # default: 30
 
+  status_line:
+    # The Session name and the Window selector in the header. While on, Muxify
+    # hides tmux's own status line.
+    enabled: true
+    session:
+      # Cut a long Session name with "…". false shows it whole and pushes the
+      # Window list right.
+      wrap: true
+
+  ## Panes
+  ## Draw each tmux Pane in a terminal of its own. A change applies the next
+  ## time a Terminal attaches.
+  native_panes: true             # default: true
+  ## Buttons at the top right of the Pane under the pointer.
+  pane_controls: false           # default: true
+  ## How much of the other Panes stays visible: above 0, up to 1 (no fade), or
+  ## {light: …, dark: …}. Needs native_panes.
+  inactive_pane_opacity: 0.7     # default: 1
+
+  ## Focus marker: a short line on top of the Terminal or the Browser,
+  ## whichever has Focus, while both show.
+  # focus_marker: false
+  ## accent, a color as in agent_colors, or {light: …, dark: …}.
+  # focus_marker_color: accent
+  ## Above 0, up to 1, or {light: …, dark: …}.
+  # focus_marker_opacity: 0.45
+
+  ## Agent marks
+  ## false keeps the marks of working Agents still.
+  # pulse: true
+  ## blue, orange, red, green, yellow, purple, pink, teal, gray, a quoted
+  ## '#RRGGBB', or {light: …, dark: …}.
+  # agent_colors:
+    # working: gray
+    # done: blue
+    # blocked: orange
+    # failed: red
+
+  ## Highlights of Find in Pane: a color name or a quoted '#RRGGBB'.
+  # find_colors:
+    # match: '#FFD54F'
+    # current: '#FF9600'
+
+  # sidebar:
+    ## system, or the name of an installed font family.
+    # font_family: system
+
+## The Terminal. Your normal Ghostty config applies first.
+# ghostty:
+  ## Muxify-only Ghostty settings, loaded after your normal Ghostty config.
+  ## Example (the file is there, but not in use):
+  # config_file: ghostty.conf
+  ## One Ghostty theme name, or one for each appearance. Set, it wins over the
+  ## theme of your Ghostty config; these two apply when neither sets a theme.
+  # theme:
+    # light: iTerm2 Solarized Light
+    # dark: Dracula
+
+
+## ═══ 3. Sidebar ═════════════════════════════════════════════════════════════
+
+## agents, agents_scope and every format take one value, or a mapping with a
+## value for board and one for sessions.
+sidebar:
+  ## Views
+  # board: true
+  # sessions: true
+  ## Slide between the two views. false switches at once.
+  # animate_switching: true
+
+  ## Cards
+  titles:
+    ## Wrap a long card title. false cuts it with "…".
+    wrap: false                  # default: true
+  ## Rows an open card lists before "N more…", or all.
+  # card_rows: 5
+  ## Session cards that stay open when you go to another Session: any keeps the
+  ## ones you opened, one keeps only the current.
+  # session_cards: any
+  ## Hover labels of Window rows: off, truncated (only for a cut title), always.
+  # window_tooltips: always
+  ## Pane rows. Not set, View > Show Panes decides. Example:
+  # panes: true
+
+  ## Agents section
+  ## Show it. Not set, View > Show Agents decides. Example:
+  # agents: true
+  ## active: Agents of the current Topic or Session. window: of the selected
+  ## Window. all: every Agent.
+  agents_scope:
+    board: active                # default: active
+    sessions: all                # default: active
+
+  ## The peek over the rail
+  ## Tap the card modifier (ctrl) twice to open it. The longest tap and the
+  ## longest gap, in milliseconds. "peek_double_tap: false" turns it off.
+  # peek_double_tap:
+    # tap: 200
+    # gap: 250
+  ## Seconds before the peek of a held step or card key shows.
+  # peek_hold_delay: 0.3
+
+  ## Text of the cards and rows, in tmux-like formats. An empty summary hides
+  ## its line.
+  ##   #{name}  #{?condition,yes,no}  #{==:a,b}  #{!=:a,b}  #{=N:name}
+  ##   #{b:path}  and the loops #{S:…} Sessions, #{W:…} Windows, #{P:…} Panes
+  ## Variables:
+  ##   Topic    topic_title topic_note topic_pinned_flag topic_dormant_flag
+  ##            session_count window_count pane_count agent_count
+  ##            agents_working agents_unread
+  ##   Session  session_name session_base_name branch, topic_title, the counts
+  ##   Window   Session's, window_index window_name window_title window_panes
+  ##            window_zoomed_flag tab_count pane_current_command
+  ##            pane_current_path agent_kind agent_status
+  ##   Pane     Window's, pane_index pane_label pane_title pane_active_flag
+  ##            agent_unread_flag agent_group
+  ##   Agent    Pane's
+  ##   In loops loop_index loop_first_flag loop_last_flag
+  formats:
+    # topic:
+      # title: '#{topic_title}'
+      # summary: '#{?session_count,#{S:#{session_base_name}#{?loop_last_flag,, · }} · #{window_count} #{?#{==:#{window_count},1},Window,Windows},No Sessions}'
+    session:
+      title: "#{session_name}"   # default: the same
+      # summary: '#{window_count} #{?#{==:#{window_count},1},Window,Windows}'
+    # window:
+      # title: '#{window_title}'
+      # summary: ''
+      ## left replaces the app icon, right the Tab and Pane badges. null keeps
+      ## Muxify's own, '' hides it. Both can also hold #{current_app_icon} and
+      ## SF Symbols, such as '#{symbol:macwindow}' or
+      ## '#{symbol:globe} #{tab_count}'.
+      # left: null
+      # right: null
+    # pane:
+      # title: '#{pane_label}'
+      # summary: ''
+    # agent:
+      # title: '#{pane_label}'
+      # summary: '#{agent_group}'
+
+## Key labels on cards, Windows and Tabs. always: show the key at rest. hold:
+## show the whole shortcut while you hold its modifiers.
+hints:
+  ## Seconds to hold. 0 shows them at once, false turns every hold Hint off.
+  hold_delay: false              # default: 0.35
+  # cards:
+    # always: true
+    # hold: true
+  # windows:
+    # always: false
+    # hold: true
+  # tabs:
+    # always: true
+    # hold: true
+  # terminal:
+    # hold: true
+
+
+## ═══ 4. Topics and Agents ═══════════════════════════════════════════════════
+
+# topics:
+  ## Order of a Topic's Sessions until you move one: oldest_first, newest_first.
+  # session_order: oldest_first
+  ## Days that Forget Settled Older Than… offers. Nothing is forgotten by itself.
+  # forget_settled_older_than: 14
+  ## Reopen every Dormant Topic when Muxify launches.
+  # reopen_at_launch: false
+
+## The shown name of an Agent that is not claude, codex, opencode or pi, by the
+## name that its Extension writes. Example:
+# agents:
+  # my-agent:
+    # name: My Agent
+
+# chat_view:
+  ## Open an Agent's Pane in the Chat View, not in the Terminal View.
+  # open_agents: false
+
+notifications:
+  ## Keep Unread until you Mark Read. false: a visit to the Pane clears it.
+  manual_read: false             # default: false
+  ## The marks of Agents that are done, failed or blocked.
+  done_enabled: true             # default: true
+  failed_enabled: true           # default: true
+  blocked_enabled: true          # default: true
+
+
+## ═══ 5. Browser and Git ═════════════════════════════════════════════════════
+
+browser:
+  ## h j k l d u gg G scroll a page while no text field has Focus.
+  vim_keys: true                 # default: true
+  ## Remember the pages you load, for the address field's suggestions.
+  # history: true
+
+## The Git View (toggle_git_view, cmd+g).
 git_view:
-  # The Git View (toggle_git_view, cmd+g) shows the current Window's
-  # repository: popup over the App Window, or fullscreen in the
-  # terminal's place.
-  # display: fullscreen
-  display: popup
-  width: 80%
-  height: 80%
-  # e opens the file in the running nvim server, at the line.
+  ## popup over the App Window, or fullscreen in the Terminal's place.
+  display: popup                 # default: popup
+  ## The popup's share of the App Window, 10% to 100%.
+  width: 80%                     # default: 80%
+  height: 80%                    # default: 80%
+  ## The command that e runs to edit a file; {file} and {line} are filled in.
+  ## This one opens it in the running nvim server, at the line.
+  ## Default: ${VISUAL:-${EDITOR:-vi}} +{line} {file}
   editor: >-
     nvim --server /tmp/current-neovim-server --remote {file} &&
     nvim --server /tmp/current-neovim-server --remote-send '<C-\><C-N>{line}G'
-  # Run it in the background: no tmux Window, the Git View stays.
-  editor_in_window: false
+  ## Run the editor in a new tmux Window. false runs it in the background, and
+  ## the Git View stays.
+  editor_in_window: false        # default: true
+  ## Your own git hosts, for the web links: <git host>: <provider>:<web domain>.
+  ## Providers: github, gitlab, bitbucket, bitbucketServer, azuredevops, gitea,
+  ## codeberg. The public hosts work without this. Example:
+  # services:
+    # git.example.com: gitlab:git.example.com
 
-# Switch Windows in the current Session, including while the Browser has focus.
+
+## ═══ 6. Palettes and lists ══════════════════════════════════════════════════
+
+## This list replaces Muxify's own two palettes: Commands on cmd+shift+p and
+## "Go to…" on cmd+p.
+##   sources   topics, sessions, windows, agents, commands: on when it opens
+##   order     grouped: a header for each source. ranked: one list
+##   tiebreak  what decides between equal matches, first rule first
+##   show      the kinds of rows it lists
+## The options commented in Sessions work in every palette.
+command_palettes:
+  - name: Sessions
+    keybinding: cmd+p
+    sources: [topics, sessions]
+    # order: grouped
+    # tiebreak: [open, length, running, visit, activity]
+    # show: [topic, settled, session, topic-session, session-path, worktree, muxify-worktree, window, agent, command]
+  - name: Commands
+    keybinding: cmd+shift+p
+    sources: [commands]
+  - name: Agents
+    keybinding: cmd+o
+    sources: [agents]
+  ## Example:
+  # - name: Topics
+    # keybinding: cmd+period
+    # sources: [topics]
+
+## show and tiebreak for the lists that Actions open. Each show here has every
+## kind that its list can take.
+# pick_lists:
+  ## Add a Session
+  # add_session:
+    # show: [session, topic-session, session-path, worktree]
+    # tiebreak: [open, length, running, visit, activity]
+  ## Move: the Topic step
+  # move:
+    # show: [topic]
+    # tiebreak: [open, length, running, visit, activity]
+  ## Move: the Session step
+  # move_session:
+    # show: [session, topic-session]
+    # tiebreak: [open, length, running, visit, activity]
+  ## New Worktree: the branch or commit it starts from
+  # worktree_start:
+    # show: [command]
+    # tiebreak: [open, length, running, visit, activity]
+  ## New Worktree: the checkout it starts from
+  # new_worktree:
+    # show: [session-path, worktree]
+    # tiebreak: [open, length, running, visit, activity]
+  ## Remove Worktree
+  # remove_worktree:
+    # show: [muxify-worktree]
+    # tiebreak: [open, length, running, visit, activity]
+  ## Start a Session, when tmux has none
+  # start_session:
+    # show: [session-path, worktree]
+    # tiebreak: [open, length, running, visit, activity]
+  ## New Folder: where it goes
+  # new_folder:
+    # show: [session-path]
+    # tiebreak: [open, length, running, visit, activity]
+
+
+## ═══ 7. Keys ════════════════════════════════════════════════════════════════
+
+## One trigger or a list, spelled as in Ghostty. [] means no key. A key that you
+## set here is taken from the defaults of other actions.
+##   Modifiers  cmd ctrl alt shift
+##   Keys       a character, enter tab escape space backspace delete left right
+##              up down comma period slash semicolon quote backquote minus equal
+##              left_bracket right_bracket backslash
+## (T) acts only while the Terminal has Focus, (B) only while the Browser has.
+## One key can serve a (T) and a (B) action.
 keybindings:
-  toggle_focus: []
-  select_window_1: cmd+1
+  ## App
+  # new_app_window: cmd+shift+n
+  # open_settings: cmd+comma
+
+  ## Show, hide and maximize
+  # toggle_sidebar: [cmd+s, ctrl+cmd+s]
+  # toggle_sidebar_rail: []                 # full Sidebar or the narrow rail
+  # peek_sidebar: []                        # full Sidebar over the rail
+  # toggle_sidebar_mode: alt+cmd+t          # Board or Sessions
+  toggle_terminal: []                       # default: cmd+j, now select_pane_down
+  # toggle_browser: cmd+b
+  # toggle_git_view: cmd+g
+  # toggle_chat_view: alt+cmd+c             # Chat View or Terminal View of an Agent
+  # toggle_maximize: shift+cmd+enter        # the side that has Focus
+  # toggle_maximize_terminal: alt+cmd+j
+  # toggle_maximize_browser: alt+cmd+b
+
+  ## Focus
+  ## While the Terminal has Focus, cmd+shift+j is your resize_pane_down.
+  # focus_terminal: [cmd+shift+j, ctrl+backquote, ctrl+0, alt+0]
+  # focus_browser: cmd+shift+b
+  toggle_focus: []                          # default: cmd+0
+
+  ## Go to a Window: of the Active Topic on the Board, else of the Session
+  select_window_1: cmd+1                    # default: the same, to 9
   select_window_2: cmd+2
   select_window_3: cmd+3
   select_window_4: cmd+4
@@ -51,87 +401,169 @@ keybindings:
   select_window_7: cmd+7
   select_window_8: cmd+8
   select_window_9: cmd+9
+  # select_next_window: []                  # the next Tab while the Browser has Focus
+  # select_prev_window: []
+  # select_next_topic_window: []            # every Window of the Active Topic
+  # select_prev_topic_window: []
+  toggle_last_window: cmd+semicolon         # default: []
 
-  # select_prev_session: cmd+shift+9
-  # select_next_session: cmd+shift+0
+  ## Go to a Session or a Topic
+  # select_next_session: []
+  # select_prev_session: []
+  select_next_topic: cmd+shift+0            # default: []
+  select_prev_topic: cmd+shift+9            # default: []
 
-  select_prev_topic: cmd+shift+9
-  select_next_topic: cmd+shift+0
+  ## Go to a card of the Sidebar
+  # select_card_1: ctrl+1
+  # select_card_2: ctrl+2
+  # select_card_3: ctrl+3
+  # select_card_4: ctrl+4
+  # select_card_5: ctrl+5
+  # select_card_6: ctrl+6
+  # select_card_7: ctrl+7
+  # select_card_8: ctrl+8
+  # select_card_9: ctrl+9
+  ## Only in the held peek, over the modifiers you hold
+  # peek_next_card: n
+  # peek_prev_card: p
+  # peek_toggle_bench: b
 
-  # The tmux keys the Ghostty config used to type (prefix h/j/k/l, ;, z,
-  # C-h/j/k/l). Muxify runs tmux's commands itself, so they need no tmux
-  # config. cmd+d and cmd+shift+d split right and down by default.
-  select_pane_left: cmd+h
-  select_pane_down: cmd+j
-  select_pane_up: cmd+k
-  select_pane_right: cmd+l
-  toggle_last_window: cmd+semicolon
-  toggle_zoom_pane: [cmd+enter, cmd+m]
-  resize_pane_left: cmd+shift+h
-  resize_pane_down: cmd+shift+j
-  resize_pane_up: cmd+shift+k
-  resize_pane_right: cmd+shift+l
+  ## Panes. Muxify runs tmux's commands itself, so they need no tmux config.
+  select_pane_left: cmd+h                   # (T) default: []
+  select_pane_down: cmd+j                   # (T) default: []
+  select_pane_up: cmd+k                     # (T) default: []
+  select_pane_right: cmd+l                  # (T) default: []
+  # select_pane_previous: []                # (T) in tmux's order
+  # select_pane_next: []                    # (T)
+  resize_pane_left: cmd+shift+h             # (T) default: []
+  resize_pane_down: cmd+shift+j             # (T) default: []
+  resize_pane_up: cmd+shift+k               # (T) default: []
+  resize_pane_right: cmd+shift+l            # (T) default: []
+  toggle_zoom_pane: [cmd+enter, cmd+m]      # (T) default: cmd+m
+  # equalize_panes: []                      # (T)
+  # close_pane: []                          # (T)
+  ## The splits also act in the Chat View.
+  # split_pane_right: cmd+d                 # (T)
+  # split_pane_down: cmd+shift+d            # (T)
+  # split_pane_left: []                     # (T)
+  # split_pane_up: []                       # (T)
+  # split_window_right: []                  # (T) along the Window's whole edge
+  # split_window_down: []                   # (T)
+  # find_in_pane: cmd+f                     # (T)
 
-  # Leave Cmd-J to Ghostty/tmux pane navigation.
-  toggle_terminal: []
-  # While a Command Palette is open (these are the defaults).
+  ## Browser
+  # select_tab_1: alt+1                     # acts everywhere, and shows the Browser
+  # select_tab_2: alt+2
+  # select_tab_3: alt+3
+  # select_tab_4: alt+4
+  # select_tab_5: alt+5
+  # select_tab_6: alt+6
+  # select_tab_7: alt+7
+  # select_tab_8: alt+8
+  # select_tab_9: alt+9
+  # select_next_tab: [cmd+shift+right_bracket, ctrl+tab]       # (B)
+  # select_prev_tab: [cmd+shift+left_bracket, ctrl+shift+tab]  # (B)
+  # close_tab: cmd+w                        # (B)
+  # reopen_closed_tab: cmd+shift+t          # (B)
+  # browser_back: cmd+left_bracket          # (B)
+  # browser_forward: cmd+right_bracket      # (B)
+  # find_in_page: cmd+f                     # (B)
+
+  ## The Active Topic
+  # new_topic: cmd+n
+  # rename_topic: []
+  # set_topic_note: []
+  # add_session_to_topic: cmd+shift+a
+  # remove_session_from_topic: []           # the Session stays live
+  # new_window_in: []                       # choose a folder for a new Window
+  # settle_topic: []
+  # forget_topic: []
+  # toggle_pin_topic: []
+  # move_topic_up: alt+cmd+up
+  # move_topic_down: alt+cmd+down
+
+  ## Move to another Topic or Session
+  # move_pane: cmd+shift+t
+  # move_window: []
+  # move_session: cmd+shift+m
+
+  ## The Bench: the cards below the Bench line
+  # toggle_bench: shift+cmd+s
+  # choose_unbenched: shift+alt+cmd+s       # check the cards above the line
+  # replace_from_bench: alt+cmd+s
+  # raise_bench_line: []
+  # lower_bench_line: []
+  # move_bench_line_above: []               # above the current card
+  # move_bench_line_below: []               # below the current card
+
+  ## Unread
+  # mark_read: cmd+shift+r
+  # mark_unread: cmd+shift+u
+  # mark_all_read: []
+
+  ## While a Command Palette is open, for the highlighted row.
   command_palette:
-    copy_folder: cmd+c
-    jump_to: enter
+    jump_to: enter                          # default: enter
+    # new_session: cmd+enter
+    # select_next: [down, ctrl+j]
+    # select_prev: [up, ctrl+k]
+    # show_actions: cmd+k
+    # try_now: []                           # connect to the row's machine again
+    ## Copy and paste
+    copy_folder: cmd+c                      # default: cmd+c
+    # copy_tmux_target: cmd+shift+c
+    # paste_folder: ctrl+y                  # type the folder where Focus was
+    # reveal_folder: []                     # in Finder
+    ## Topics
+    # rename: []                            # also a Session or a Window
+    # set_topic_note: []
+    # clear_topic_note: []
+    # add_session_to_topic: []
+    # new_window_in: []
+    # settle_topic: []
+    # reopen_topic: []
+    # start_topic_fresh: []
+    # forget_topic: []
+    # pin_topic: []
+    # unpin_topic: []
+    # bench: []
+    # unbench: []
+    # move_bench_line_above: []
+    # move_bench_line_below: []
+    # mark_read: []
+    # mark_unread: []
+    ## Sessions and Windows
+    # new_window: []
+    # remove_from_topic: []
+    # remove_from_topic_and_kill: []
+    # kill_window: []
+    # kill_session: []
+    ## Move
+    # move: []
+    # choose_pane: alt+1
+    # choose_window: alt+2
+    # choose_session: alt+3
+    # toggle_include_tab: alt+t
+    # toggle_new_worktree: alt+w
+
+  ## While the field of Find in Pane or Find in Page has Focus.
   find:
-    next: [enter, ctrl+n]
-    prev: [shift+enter, ctrl+shift+n]
-    close: escape
+    next: [enter, ctrl+n]                   # default: enter
+    prev: [shift+enter, ctrl+shift+n]       # default: shift+enter
+    close: escape                           # default: escape
 
-command_palettes:
-  - name: Sessions
-    keybinding: cmd+p
-    sources: [topics, sessions]
-  - name: Commands
-    keybinding: cmd+shift+p
-    sources: [commands]
-  # - name: Topics
-  #   keybinding: cmd+.
-  #   sources: [topics]
-  - name: Agents
-    keybinding: cmd+o
-    sources: [agents]
 
-hints:
-  hold_delay: false
-#   cards: { always: true }
-#   tabs: { always: true }
+## ═══ 8. The app ═════════════════════════════════════════════════════════════
 
-notifications:
-  manual_read: false
-  done_enabled: true
-  failed_enabled: true
-  blocked_enabled: true
+update:
+  ## Look for a newer Muxify at launch and every 24 hours.
+  # check: true
+  ## stable: Releases only. tip: a build of each commit on master.
+  channel: tip                   # default: the channel of the installed build
 
-browser:
-  vim_keys: true
-
-# sidebar:
-#   panes: true
-#   agents:
-#     topics: true
-#     sessions: false
-#   agents_scope:
-#     board: window
-#     sessions: all
-
-sidebar:
-  titles:
-    wrap: false
-  formats:
-    session:
-      title: "#{session_name}"
-    # window:
-    #   left: '#{symbol:macwindow}'
-    #   title: '#{window_index}:#{window_name}'
-    #   summary: ''
-
-  agents_scope:
-    board: active
-    # board: active
-    sessions: all
+## Logs in ~/Library/Logs/Muxify, one file a day, kept for 7 days.
+diagnostics:
+  ## Freezes, CPU, memory and errors.
+  enabled: true                  # default: false
+  ## AppKit animations and their display links. Fills the log fast.
+  display_links: true            # default: false
